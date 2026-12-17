@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 56" fill="none">
+  <defs>
+    <linearGradient id="eveLogoGrad" x1="8" y1="6" x2="52" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F3D9C4"/>
+      <stop offset="55%" stop-color="#D9A883"/>
+      <stop offset="100%" stop-color="#A87452"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <circle cx="28" cy="28" r="22" stroke="url(#eveLogoGrad)" stroke-opacity="0.35" stroke-width="1.5"/>
+    <path d="M39 16.5A14.5 14.5 0 1 0 39 39.5" stroke="url(#eveLogoGrad)" stroke-width="2.1" stroke-linecap="round"/>
+    <path d="M21 20H32.5M21 28H31M21 36H32.5M21 20V36" stroke="url(#eveLogoGrad)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M41.5 15L42.8 18.7L46.5 20L42.8 21.3L41.5 25L40.2 21.3L36.5 20L40.2 18.7L41.5 15Z" fill="url(#eveLogoGrad)"/>
+  </g>
+  <text x="64" y="36" fill="url(#eveLogoGrad)" font-family="Georgia, 'Times New Roman', serif" font-size="28" font-weight="600" letter-spacing="6">EVE</text>
+</svg>

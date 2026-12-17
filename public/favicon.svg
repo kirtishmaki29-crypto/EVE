@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="eveFavGrad" x1="10" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F3D9C4"/>
+      <stop offset="55%" stop-color="#D9A883"/>
+      <stop offset="100%" stop-color="#A87452"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="18" fill="#0B0A10"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="16.5" stroke="url(#eveFavGrad)" stroke-opacity="0.45" stroke-width="1.5"/>
+  <path d="M44.5 19.5A17 17 0 1 0 44.5 44.5" stroke="url(#eveFavGrad)" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M23 22H36M23 32H34M23 42H36M23 22V42" stroke="url(#eveFavGrad)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M47 17L48.6 21.4L53 23L48.6 24.6L47 29L45.4 24.6L41 23L45.4 21.4L47 17Z" fill="url(#eveFavGrad)"/>
+</svg>
