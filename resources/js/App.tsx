@@ -35,6 +35,7 @@ import {
   Sparkles,
   Square,
   Sun,
+  Swords,
   Trash2,
   Video,
   Volume2,
@@ -43,6 +44,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, parseJsonResponse, setCsrfToken } from './lib/csrf';
 import { AuthScreen, type AuthUser } from './components/AuthScreen';
+import { DebateStageCard } from './components/DebateStageCard';
 import { EveLogo } from './components/EveLogo';
 import { JapaneseTutorCard } from './components/JapaneseTutorCard';
 import { VisualStageCard } from './components/VisualStageCard';
@@ -840,6 +842,19 @@ export default function App() {
               />
             )}
 
+            {(agent.debateOpen || agent.activeDebate) && (
+              <DebateStageCard
+                debate={agent.activeDebate}
+                debateRunning={agent.debateRunning}
+                isLiveDebateMicActive={isActiveSession && agent.roleMode === 'debater'}
+                ttsPlayingId={agent.ttsPlayingId}
+                onRunRound={agent.runDebateRound}
+                onActivateLiveMicBattle={agent.activateLiveVoiceDebate}
+                onReadAloud={agent.readAloudWithTts}
+                onClose={agent.closeDebate}
+              />
+            )}
+
             {!chatOpen ? (
               <>
                 <div className="hero-voice-stage">
@@ -974,6 +989,15 @@ export default function App() {
                     </button>
                     <button
                       type="button"
+                      className={`btn ${agent.debateOpen ? 'btn-luxury' : ''}`}
+                      onClick={() => (agent.debateOpen ? agent.closeDebate() : agent.openDebateArena())}
+                      title="Open AI-vs-AI & Personal Debate Arena (Eve vs ChatGPT / Live Mic)"
+                    >
+                      <Swords size={14} />
+                      <span>Debate Arena</span>
+                    </button>
+                    <button
+                      type="button"
                       className="btn btn-luxury"
                       onClick={() => setChatOpen(true)}
                     >
@@ -1011,6 +1035,16 @@ export default function App() {
                         {savingChat ? 'Saving…' : agent.activeSavedChatId ? 'Update Saved' : 'Save Chat'}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className={`btn ${agent.debateOpen ? 'btn-luxury' : ''}`}
+                      style={{ padding: '5px 11px', fontSize: 11.5 }}
+                      onClick={() => (agent.debateOpen ? agent.closeDebate() : agent.openDebateArena())}
+                      title="Open AI-vs-AI & Personal Debate Arena"
+                    >
+                      <Swords size={13} />
+                      <span>Debate</span>
+                    </button>
                     <button
                       type="button"
                       className="btn"

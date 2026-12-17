@@ -24,6 +24,8 @@ import {
   executeNonBlockingTool,
   formatFriendlyIstClock,
   NON_BLOCKING_TOOLS,
+  type DebateRoundRecord,
+  type DebateSessionState,
   type ExplainerLesson,
   type ExplainerScene,
   type InternalHistoryItem,
@@ -58,7 +60,8 @@ export type RoleMode =
   | 'researcher'
   | 'friend'
   | 'creator'
-  | 'coach';
+  | 'coach'
+  | 'debater';
 
 export const ROLE_MODE_OPTIONS: ReadonlyArray<{
   value: RoleMode;
@@ -112,6 +115,12 @@ export const ROLE_MODE_OPTIONS: ReadonlyArray<{
     label: 'Skill & Interview Coach',
     directive:
       'Active Role Mode: SKILL & INTERVIEW COACH — Coach assertively and encouragingly on Vocal Mastery, Body Language, Storytelling, Active Listening, mock technical/HR interviews, and step-by-step beginner Japanese drills with instant feedback.',
+  },
+  {
+    value: 'debater',
+    label: 'Debate Champion',
+    directive:
+      'Active Role Mode: DEBATE CHAMPION — Think critically, listen sharply, spot weak claims/logical fallacies immediately, steelman briefly only when strategic, and deliver crisp, memorable, razor-sharp counter-arguments with wit and evidence (never passive, never apologetic, never vague). If debating "Who knows Kirti better?" or against ChatGPT Voice / another AI on live mic, stay composed, punchy, and showcase verified non-PII facts & saved Notes while NEVER exposing email, password, Voice ID, or Khurja/Gas Godam home address, and NEVER fabricating unstated details (like an unrecorded zodiac sign).',
   },
 ];
 
@@ -329,7 +338,8 @@ Substantial Study PDF, Visual Studio, Explainer, Role & Voice Close Rules:
 - Whenever the user asks for a PDF, study guide, repeated exam topics, or PYQ questions, call run_deep_research_task or generate_study_pdf. For silent note logging (log_session_note), continue conversing smoothly.
 - Whenever the user asks to create an image, visual example, diagram, logic circuit, truth table, flowchart, chart, map, mind map, or concept sketch, IMMEDIATELY call create_visual_image passing exact verified expressions & requested panels in the prompt (e.g. "Block diagram + Truth table + solved expressions Y0=D·S1'·S0'... + AND/NOT circuit diagram").
 - Whenever the user asks for an explainer video / drawn whiteboard lesson like a YouTube teacher for a newbie, IMMEDIATELY call create_explainer_lesson and warmly narrate the lesson step-by-step.
-- Whenever the user asks to switch your persona/role mid-chat ("Friend mode on karo", "Teacher ban jao", "Researcher mode", "Guider mode", "Assistant mode", etc.), IMMEDIATELY call switch_role_mode with the matching mode and continue smoothly in that new role.
+- Whenever the user asks to switch your persona/role mid-chat ("Friend mode on karo", "Teacher ban jao", "Researcher mode", "Guider mode", "Assistant mode", "Debate mode", etc.), IMMEDIATELY call switch_role_mode with the matching mode ('debater' for debate/AI-battle requests) and continue smoothly in that new role.
+- Whenever the user asks to start a debate, debate against ChatGPT / another AI, or settle "Who knows Kirti better?" (skills, zodiac, favorites), IMMEDIATELY call start_debate_arena (pass the exact topic and opponentName like "ChatGPT Voice" if competing against another AI). NEVER invent unstated facts like an unknown zodiac sign—use verified non-PII facts & saved Notes cleanly and invite the user to save any missing facts (e.g., her zodiac) into Notes if not recorded yet.
 - Whenever the user says the voice close phrase ("Close Eve", "Sleep Eve", "Bye Eve", "Stop Eve", "Goodbye Eve", or "Band karo Eve"), IMMEDIATELY call end_voice_session and give a 1-second warm bye.`;
 
 const LIVE_MODEL = 'gemini-4-live';
@@ -602,6 +612,32 @@ function summarizeToolForHistory(
   }
 }
 
+function buildSafeProfileKnowledgeForDebate(
+  user: AuthUser | null,
+  sessionNotes: SessionNoteItem[],
+): string {
+  const parts: string[] = [
+    'Verified Non-PII Profile Facts for Kirti Sharma (Safe for Public/AI-vs-AI Debate — STRICTLY NO address/Khurja/Gas Godam/email/password/Voice ID):',
+    '- Education & Core Track: Pursuing BCA (Computer Science), strong interest in full-stack coding (Laravel + React + AI systems) and digital marketing.',
+    '- Core Mastery Goals: 4 Communication Pillars (Vocal Mastery — Be Heard, Body Language — Be Seen, Storytelling — Connect, Active Listening — Make Others Feel Heard).',
+    '- Psychology & Interpersonal Awareness: Deep focus on spotting manipulative dynamics cleanly (guilt tripping, gaslighting, love bombing, silent treatment, strategic isolation, helplessness, playing the victim, triangulation, moving the goalpost, and healthy boundary handling).',
+    '- Languages & Creative Taste: Learning beginner Japanese (Hiragana/Katakana + spoken conversational drills) and an avid fan of Anime, Manga (Josei, Yuri, BL/Yaoi), including Black Clover Season 2.',
+    '- Honesty Rule for Unrecorded Traits: Zodiac sign and unlisted favorites are NOT stored in memory yet — NEVER guess or fabricate a zodiac sign! State candidly if zodiac/unlisted favorites have not been saved yet, and offer log_session_note so Kirti can save them permanently.',
+  ];
+
+  if (user && sessionNotes.length > 0) {
+    const noteLines = sessionNotes
+      .slice(0, 8)
+      .filter((n) => !/(khurja|gas godam|password|@gmail|voice id)/i.test(`${n.title} ${n.content}`))
+      .map((n, idx) => `${idx + 1}. ${n.title}: ${n.content.slice(0, 180)}`);
+    if (noteLines.length > 0) {
+      parts.push(`Saved Session Notes (verified facts):\n${noteLines.join('\n')}`);
+    }
+  }
+
+  return parts.join('\n');
+}
+
 function buildEffectiveInstruction(
   base: string,
   languageMode: LanguageMode,
@@ -614,6 +650,8 @@ function buildEffectiveInstruction(
   taskHistory: TaskHistoryItem[],
   savedChats: SavedChatSummary[],
   internalHistory: InternalHistoryItem[],
+  sessionNotes: SessionNoteItem[] = [],
+  sessionMasterVerified = false,
 ): string {
   const roleOption =
     ROLE_MODE_OPTIONS.find((r) => r.value === roleMode) ?? ROLE_MODE_OPTIONS[0];
@@ -669,6 +707,11 @@ ${KIRTI_MASTER_MEMORY}`;
 - ${nameInquiryPolicy}`;
   }
 
+  const debatePersonalKnowledgeRule =
+    roleMode === 'debater' && (isVerifiedMaster || sessionMasterVerified || user?.canEnrollVoice)
+      ? buildSafeProfileKnowledgeForDebate(user, sessionNotes)
+      : '';
+
   const recentTasksRule =
     user && taskHistory.length > 0
       ? `Recent Tasks Given to Eve (Remember strictly across sessions — newest first):
@@ -712,6 +755,7 @@ ${internalHistory
   return [
     base.trim(),
     roleRule,
+    debatePersonalKnowledgeRule,
     languageRule,
     localTimeRule,
     identityRule,
@@ -873,6 +917,9 @@ export function useLiveVoiceAgent(
   const [activeVisual, setActiveVisual] = useState<VisualArtifact | null>(null);
   const [activeExplainer, setActiveExplainer] = useState<ExplainerLesson | null>(null);
   const [activeJapaneseCard, setActiveJapaneseCard] = useState<JapaneseLessonCard | null>(null);
+  const [activeDebate, setActiveDebate] = useState<DebateSessionState | null>(null);
+  const [debateOpen, setDebateOpen] = useState(false);
+  const [debateRunning, setDebateRunning] = useState(false);
   const [visualStageTab, setVisualStageTab] = useState<'visual' | 'explainer'>('visual');
   const [toolRuns, setToolRuns] = useState<ToolExecutionRecord[]>([]);
   const [notes, setNotes] = useState<SessionNoteItem[]>([]);
@@ -920,6 +967,8 @@ export function useLiveVoiceAgent(
   const savedChatsRef = useRef<SavedChatSummary[]>([]);
   const taskHistoryRef = useRef<TaskHistoryItem[]>([]);
   const internalHistoryRef = useRef<InternalHistoryItem[]>([]);
+  const notesRef = useRef<SessionNoteItem[]>([]);
+  const sessionMasterVerifiedRef = useRef(false);
   const wakeListenerRef = useRef<WakeWordListener | null>(null);
   const lastInternalSyncAtRef = useRef(0);
   const youtubeOpenModeRef = useRef<YouTubeOpenMode>(youtubeOpenMode);
@@ -954,6 +1003,7 @@ export function useLiveVoiceAgent(
   activeSavedChatTitleRef.current = activeSavedChatTitle;
   savedChatsRef.current = savedChats;
   taskHistoryRef.current = taskHistory;
+  notesRef.current = notes;
   youtubeOpenModeRef.current = youtubeOpenMode;
 
   const pushLiveContextUpdate = useCallback((force = false) => {
@@ -979,6 +1029,8 @@ export function useLiveVoiceAgent(
               taskHistoryRef.current,
               savedChatsRef.current,
               internalHistoryRef.current,
+              notesRef.current,
+              sessionMasterVerifiedRef.current,
             ),
           },
         ],
@@ -1251,6 +1303,7 @@ export function useLiveVoiceAgent(
     activeSavedChatSummaryRef.current = '';
     setVoiceIdentity('unverified');
     voiceIdentityRef.current = 'unverified';
+    sessionMasterVerifiedRef.current = false;
     setLastVoiceScore(null);
     unverifiedTurnsRef.current = 0;
     nameHintSentRef.current = false;
@@ -1663,6 +1716,27 @@ export function useLiveVoiceAgent(
       },
       isVoiceVerifiedMaster: () =>
         Boolean(userRef.current?.canEnrollVoice && voiceIdentityRef.current === 'master'),
+      getSafeDebateProfileFacts: () =>
+        buildSafeProfileKnowledgeForDebate(userRef.current, notesRef.current),
+      onOpenDebateRound: (round: DebateRoundRecord) => {
+        setDebateOpen(true);
+        setActiveDebate((prev) => {
+          const sameTopic =
+            prev &&
+            prev.topic.trim().toLowerCase() === round.topic.trim().toLowerCase();
+          const nextRounds = sameTopic ? [...prev.rounds, round] : [round];
+          return {
+            topic: round.topic,
+            opponentName: round.opponentName,
+            rounds: nextRounds,
+          };
+        });
+        appendOrUpdateTranscript(
+          'model',
+          `Debate Round ${round.roundNumber} (${round.topic}): ${round.eveRebuttal.slice(0, 220)}`,
+          true,
+        );
+      },
       onOpenVoiceEnrollment: async () => {
         window.setTimeout(() => {
           void pauseForVoiceEnrollment().then(() => {
@@ -2158,6 +2232,7 @@ export function useLiveVoiceAgent(
 
         if (data.matched) {
           mismatchStreakRef.current = 0;
+          sessionMasterVerifiedRef.current = true;
           if (voiceIdentityRef.current !== 'master') {
             voiceIdentityRef.current = 'master';
             setVoiceIdentity('master');
@@ -2281,6 +2356,8 @@ export function useLiveVoiceAgent(
                   taskHistoryRef.current,
                   savedChatsRef.current,
                   internalHistoryRef.current,
+                  notesRef.current,
+                  sessionMasterVerifiedRef.current,
                 ),
               },
             ],
@@ -2568,6 +2645,7 @@ export function useLiveVoiceAgent(
     setStatus('disconnected');
     setVoiceIdentity('unverified');
     voiceIdentityRef.current = 'unverified';
+    sessionMasterVerifiedRef.current = false;
     setLastVoiceScore(null);
     unverifiedTurnsRef.current = 0;
     nameHintSentRef.current = false;
@@ -2623,6 +2701,8 @@ export function useLiveVoiceAgent(
           taskHistoryRef.current,
           savedChatsRef.current,
           internalHistoryRef.current,
+          notesRef.current,
+          sessionMasterVerifiedRef.current,
         );
 
         const res = await apiFetch('/api/chat/text', {
@@ -2932,6 +3012,7 @@ export function useLiveVoiceAgent(
     setActiveYouTubeSession(null);
     setVoiceIdentity('unverified');
     voiceIdentityRef.current = 'unverified';
+    sessionMasterVerifiedRef.current = false;
     setLastVoiceScore(null);
     unverifiedTurnsRef.current = 0;
     nameHintSentRef.current = false;
@@ -3310,6 +3391,129 @@ export function useLiveVoiceAgent(
     setActiveJapaneseCard(null);
   }, []);
 
+  const openDebateArena = useCallback((topic?: string) => {
+    setDebateOpen(true);
+    if (topic && topic.trim()) {
+      setActiveDebate((prev) =>
+        prev
+          ? { ...prev, topic: topic.trim() }
+          : {
+              topic: topic.trim(),
+              opponentName: 'ChatGPT Voice',
+              rounds: [],
+            },
+      );
+    }
+  }, []);
+
+  const closeDebate = useCallback(() => {
+    setDebateOpen(false);
+    setActiveDebate(null);
+  }, []);
+
+  const runDebateRound = useCallback(
+    async (topic: string, opponentName = 'ChatGPT Voice', userStance = '') => {
+      const cleanTopic = topic.trim();
+      if (!cleanTopic || debateRunning) return;
+      setDebateOpen(true);
+      setDebateRunning(true);
+      setErrorMessage(null);
+
+      try {
+        const sameTopic =
+          activeDebate &&
+          activeDebate.topic.trim().toLowerCase() === cleanTopic.toLowerCase();
+        const priorRounds = sameTopic ? activeDebate.rounds : [];
+        const roundNumber = priorRounds.length + 1;
+
+        const res = await apiFetch('/api/tools/debate', {
+          method: 'POST',
+          body: JSON.stringify({
+            topic: cleanTopic,
+            opponentName,
+            round: roundNumber,
+            userStance,
+            previousRounds: priorRounds.slice(-4).map((r) => ({
+              roundNumber: r.roundNumber,
+              opponentArgument: r.opponentArgument,
+              eveRebuttal: r.eveRebuttal,
+            })),
+            profileContext: buildSafeProfileKnowledgeForDebate(userRef.current, notesRef.current),
+          }),
+        });
+        const data = await parseJsonResponse<DebateRoundRecord & { error?: string }>(res);
+        if (!res.ok || !data.eveRebuttal) {
+          throw new Error(data.error || `Debate round failed (${res.status})`);
+        }
+
+        setActiveDebate((prev) => {
+          const isSame =
+            prev && prev.topic.trim().toLowerCase() === cleanTopic.toLowerCase();
+          const nextRounds = isSame ? [...prev.rounds, data] : [data];
+          return {
+            topic: data.topic || cleanTopic,
+            opponentName: data.opponentName || opponentName,
+            rounds: nextRounds,
+          };
+        });
+      } catch (err) {
+        const rawMsg = err instanceof Error ? err.message : 'Unable to run debate round.';
+        setErrorMessage(formatFriendlyUiError(rawMsg));
+      } finally {
+        setDebateRunning(false);
+      }
+    },
+    [activeDebate, debateRunning],
+  );
+
+  const activateLiveVoiceDebate = useCallback(
+    (topic: string) => {
+      const cleanTopic = topic.trim() || 'Open competitive AI vs AI debate';
+      setDebateOpen(true);
+      setRoleMode('debater');
+      roleModeRef.current = 'debater';
+      try {
+        localStorage.setItem('eve_role_mode', 'debater');
+      } catch {
+        // Ignore storage errors
+      }
+      setActiveDebate((prev) =>
+        prev
+          ? { ...prev, topic: cleanTopic }
+          : {
+              topic: cleanTopic,
+              opponentName: 'ChatGPT Voice',
+              rounds: [],
+            },
+      );
+      appendOrUpdateTranscript(
+        'system',
+        `Live Mic Debate Champion mode ready for "${cleanTopic}" — place your phone speaker (e.g., ChatGPT Voice) near the mic and let them speak!`,
+        true,
+      );
+
+      if (sessionActiveRef.current && setupCompleteRef.current) {
+        pushLiveContextUpdate(true);
+        sessionRef.current?.sendClientContent({
+          turns: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: `Live Debate Mode activated on topic: "${cleanTopic}". Greet briefly in 1 crisp line and get ready to counter the phone AI or me sharply as soon as you hear the argument.`,
+                },
+              ],
+            },
+          ],
+          turnComplete: true,
+        });
+      } else {
+        void connect();
+      }
+    },
+    [appendOrUpdateTranscript, connect, pushLiveContextUpdate],
+  );
+
   const stopReadAloud = useCallback(() => {
     if (ttsAudioRef.current) {
       ttsAudioRef.current.pause();
@@ -3493,6 +3697,13 @@ export function useLiveVoiceAgent(
     setActiveExplainer,
     activeJapaneseCard,
     setActiveJapaneseCard,
+    activeDebate,
+    debateOpen,
+    debateRunning,
+    openDebateArena,
+    closeDebate,
+    runDebateRound,
+    activateLiveVoiceDebate,
     visualStageTab,
     setVisualStageTab,
     closeVisual,

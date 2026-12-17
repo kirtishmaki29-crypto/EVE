@@ -145,6 +145,27 @@ export interface JapaneseLessonCard {
   tip?: string;
 }
 
+export interface DebateRoundRecord {
+  debateId: string;
+  topic: string;
+  roundNumber: number;
+  opponentName: string;
+  opponentArgument: string;
+  eveRebuttal: string;
+  scores: {
+    eve: { logic: number; depth: number; wit: number };
+    challenger: { logic: number; depth: number; wit: number };
+  };
+  verdict: string;
+  nextChallengePrompt: string;
+}
+
+export interface DebateSessionState {
+  topic: string;
+  opponentName: string;
+  rounds: DebateRoundRecord[];
+}
+
 export interface ToolExecutionHandlers {
   onNoteSaved?: (note: SessionNoteItem) => void;
   onSaveCurrentChat?: (args: {
@@ -172,6 +193,8 @@ export interface ToolExecutionHandlers {
   onOpenVisual?: (visual: VisualArtifact) => void;
   onOpenExplainer?: (lesson: ExplainerLesson) => void;
   onOpenJapaneseCard?: (card: JapaneseLessonCard) => void;
+  onOpenDebateRound?: (round: DebateRoundRecord) => void;
+  getSafeDebateProfileFacts?: () => string;
   onSwitchRoleMode?: (mode: string) => void;
   onEndVoiceSession?: () => void;
   isVoiceVerifiedMaster?: () => boolean;
@@ -667,6 +690,30 @@ export const NON_BLOCKING_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'start_debate_arena',
+    description:
+      'Launches or continues an interactive Debate Arena round on ANY topic (technical, philosophical, or "Who knows the user/Kirti better?") pitting Eve against a challenger AI (like ChatGPT Voice) with scored rebuttals and verdict.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        topic: {
+          type: Type.STRING,
+          description: 'The debate topic (e.g. "Who knows Kirti better: Eve vs ChatGPT?" or "AI vs Human Teachers").',
+        },
+        opponent_name: {
+          type: Type.STRING,
+          description: 'Optional challenger name (defaults to "ChatGPT Voice").',
+        },
+        user_stance: {
+          type: Type.STRING,
+          description: 'Optional angle or challenge requested by the user.',
+        },
+      },
+      required: ['topic'],
+    },
+  },
+  {
     name: 'open_voice_enrollment',
     description:
       'Opens the private Voice ID enrollment window ONLY when the speaker is ALREADY voice-verified as Master AND explicitly asks to open Voice ID / re-record their voice. NEVER call this for unverified or guest speakers.',
@@ -701,6 +748,7 @@ export function determineScheduling(
     case 'create_visual_image':
     case 'create_explainer_lesson':
     case 'teach_japanese_card':
+    case 'start_debate_arena':
     case 'switch_role_mode':
     case 'end_voice_session':
       return FunctionResponseScheduling.WHEN_IDLE;
@@ -1125,9 +1173,35 @@ export async function executeNonBlockingTool(
       return card as unknown as Record<string, unknown>;
     }
 
+    case 'start_debate_arena': {
+      const topic = String(args.topic ?? 'Who is the smarter AI partner?').trim();
+      const opponentName = String(args.opponent_name ?? 'ChatGPT Voice').trim() || 'ChatGPT Voice';
+      const userStance = typeof args.user_stance === 'string' ? args.user_stance.trim() : '';
+      const userFacts = handlers.getSafeDebateProfileFacts?.() ?? '';
+
+      const res = await apiFetch('/api/tools/debate', {
+        method: 'POST',
+        body: JSON.stringify({
+          topic,
+          opponent_name: opponentName,
+          user_stance: userStance || undefined,
+          user_facts: userFacts || undefined,
+          round_number: 1,
+        }),
+        signal,
+      });
+      if (!res.ok) {
+        const errData = await parseJsonResponse<{ error?: string }>(res).catch(() => ({} as { error?: string }));
+        throw new Error(errData.error || `Debate round failed (${res.status})`);
+      }
+      const round = await parseJsonResponse<DebateRoundRecord>(res);
+      handlers.onOpenDebateRound?.(round);
+      return round as unknown as Record<string, unknown>;
+    }
+
     case 'switch_role_mode': {
       const raw = String(args.mode ?? 'all_in_one').toLowerCase().trim();
-      const valid = ['all_in_one', 'assistant', 'teacher', 'guider', 'researcher', 'friend', 'creator', 'coach'];
+      const valid = ['all_in_one', 'assistant', 'teacher', 'guider', 'researcher', 'friend', 'creator', 'coach', 'debater'];
       const mode = valid.includes(raw) ? raw : 'all_in_one';
       handlers.onSwitchRoleMode?.(mode);
       return {

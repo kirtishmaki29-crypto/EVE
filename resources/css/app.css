@@ -2080,3 +2080,121 @@ textarea {
   border: 1px dashed var(--border);
   background: var(--glass-subtle);
 }
+
+/* ==================== DEBATE ARENA STAGE CARD ==================== */
+.debate-stage-card {
+  margin-bottom: 10px;
+  border-radius: 16px;
+  border: 1px solid rgba(229, 193, 167, 0.28);
+  background: rgba(16, 13, 24, 0.78);
+  backdrop-filter: blur(14px);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.debate-body {
+  padding: 11px 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 410px;
+  overflow-y: auto;
+}
+
+.debate-form-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.debate-topic-input,
+.debate-stance-input {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--text);
+  padding: 8px 11px;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.debate-topic-input:focus,
+.debate-stance-input:focus {
+  border-color: var(--accent);
+}
+
+.debate-round-box {
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.22);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.debate-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.debate-side-card {
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.debate-side-card.challenger {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.debate-side-card.eve {
+  background: rgba(229, 193, 167, 0.08);
+  border-color: rgba(229, 193, 167, 0.36);
+}
+
+.debate-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.debate-arg-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #ebe3dc;
+  white-space: pre-wrap;
+}
+
+.debate-verdict-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #f0dfcf;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(229, 193, 167, 0.09);
+  border: 1px dashed rgba(229, 193, 167, 0.32);
+}
+
+@media (max-width: 780px) {
+  .debate-form-row,
+  .debate-columns {
+    grid-template-columns: 1fr;
+  }
+}

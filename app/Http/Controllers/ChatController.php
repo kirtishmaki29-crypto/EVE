@@ -391,8 +391,17 @@ class ChatController extends Controller
             ],
             [
                 'name' => 'switch_role_mode',
-                'description' => 'Switches Eve active Role Mode (all_in_one, assistant, teacher, guider, researcher, friend, creator, coach).',
+                'description' => 'Switches Eve active Role Mode (all_in_one, assistant, teacher, guider, researcher, friend, creator, coach, debater).',
                 'parameters' => $obj(['mode' => ['type' => 'STRING']], ['mode']),
+            ],
+            [
+                'name' => 'start_debate_arena',
+                'description' => 'Starts an interactive scored AI-vs-AI Debate Arena round (Eve vs ChatGPT Voice or any challenger) on any topic including personal knowledge debates.',
+                'parameters' => $obj([
+                    'topic' => ['type' => 'STRING'],
+                    'opponent_name' => ['type' => 'STRING'],
+                    'user_stance' => ['type' => 'STRING'],
+                ], ['topic']),
             ],
             [
                 'name' => 'teach_japanese_card',

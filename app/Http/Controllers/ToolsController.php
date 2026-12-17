@@ -1135,4 +1135,182 @@ PROMPT;
             'error' => SafeError::userMessage($lastError, 'Voice read-aloud is momentarily busy.'),
         ], 503);
     }
+
+    public function debateRound(Request $request): JsonResponse
+    {
+        @set_time_limit(90);
+
+        $user = AuthController::currentUser($request);
+        if (! $user) {
+            return response()->json(['error' => 'Authentication required.'], 401);
+        }
+
+        $data = $request->validate([
+            'topic' => ['required', 'string', 'max:600'],
+            'opponent_name' => ['nullable', 'string', 'max:80'],
+            'user_stance' => ['nullable', 'string', 'max:400'],
+            'user_facts' => ['nullable', 'string', 'max:6000'],
+            'round_number' => ['nullable', 'integer', 'min:1', 'max:20'],
+            'previous_rounds' => ['nullable', 'array', 'max:6'],
+        ]);
+
+        $topic = trim($data['topic']);
+        $opponentName = trim((string) ($data['opponent_name'] ?? 'ChatGPT Voice')) ?: 'ChatGPT Voice';
+        $userStance = trim((string) ($data['user_stance'] ?? ''));
+        $userFacts = trim((string) ($data['user_facts'] ?? ''));
+        $roundNumber = (int) ($data['round_number'] ?? 1);
+        $prevRounds = $data['previous_rounds'] ?? [];
+
+        $apiKey = trim((string) config('services.gemini.api_key'));
+        if ($apiKey === '' || $apiKey === 'your_gemini_api_key_here') {
+            return response()->json(['error' => 'GEMINI_API_KEY is not configured in .env.'], 400);
+        }
+
+        $historyBlock = '';
+        if (is_array($prevRounds) && count($prevRounds) > 0) {
+            $lines = [];
+            foreach ($prevRounds as $idx => $r) {
+                if (! is_array($r)) {
+                    continue;
+                }
+                $rNum = (int) ($r['roundNumber'] ?? ($idx + 1));
+                $opp = mb_substr((string) ($r['opponentArgument'] ?? ''), 0, 260);
+                $eve = mb_substr((string) ($r['eveRebuttal'] ?? ''), 0, 260);
+                $lines[] = "Round {$rNum} — {$opponentName}: {$opp} | Eve: {$eve}";
+            }
+            $historyBlock = implode("\n", $lines);
+        }
+
+        $prompt = <<<PROMPT
+Run Round {$roundNumber} of an intense, entertaining, smart AI-vs-AI Debate Arena on:
+Topic: "{$topic}"
+Challenger AI: "{$opponentName}"
+Defending Champion: "Eve" (a razor-sharp, confident, witty male AI companion created by Kirti Sharma — NEVER flattering or corporate, always bringing logical punch, real examples, and personal depth)
+User Moderator Hint / Side: "{$userStance}"
+Known Safe User Profile & Saved Notes (ONLY use verified facts actually listed here — NEVER invent unknown facts like an unstated zodiac sign!):
+{$userFacts}
+
+Previous Rounds Context:
+{$historyBlock}
+
+Return ONLY valid JSON matching this schema:
+{
+  "opponentArgument": "3-4 crisp sentences presenting {$opponentName}'s strongest realistic argument on this topic (if topic asks 'Who knows Kirti/user better?', let {$opponentName} make a polished general guess or claim generic AI neutrality).",
+  "eveRebuttal": "Eve's sharp 3-part Championship Rebuttal (4-6 crisp sentences): 1) Direct Counter-Punch dismantling {$opponentName}'s argument, 2) Concrete Proof / Real Details (or verified known user facts & honest distinction between real saved facts vs generic guessing), 3) Punchy Closing Question putting {$opponentName} on the back foot.",
+  "scores": {
+    "eve": { "logic": 9, "depth": 9, "wit": 9 },
+    "challenger": { "logic": 7, "depth": 6, "wit": 6 }
+  },
+  "verdict": "1 crisp judge sentence explaining the decisive point of this round.",
+  "nextChallengePrompt": "1 sharp follow-up prompt/angle for the next round."
+}
+PROMPT;
+
+        $parsed = null;
+        $lastError = '';
+
+        // Primary: gemini-3-flash-preview with structured JSON + light reasoning
+        try {
+            $url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key='.urlencode($apiKey);
+            $res = Http::withHeaders(['Content-Type' => 'application/json'])
+                ->connectTimeout(5)
+                ->timeout(24)
+                ->post($url, [
+                    'contents' => [['parts' => [['text' => $prompt]]]],
+                    'generationConfig' => [
+                        'thinkingConfig' => ['thinkingLevel' => 'LOW'],
+                        'responseMimeType' => 'application/json',
+                    ],
+                ]);
+            if ($res->successful()) {
+                $body = $res->json() ?? [];
+                $raw = '';
+                foreach (($body['candidates'][0]['content']['parts'] ?? []) as $part) {
+                    if (! empty($part['thought'])) {
+                        continue;
+                    }
+                    if (isset($part['text']) && is_string($part['text'])) {
+                        $raw .= $part['text'];
+                    }
+                }
+                $decoded = json_decode(trim($raw), true);
+                if (is_array($decoded) && ! empty($decoded['eveRebuttal'])) {
+                    $parsed = $decoded;
+                }
+            } else {
+                $lastError = (string) ($res->json('error.message') ?? $res->body());
+            }
+        } catch (Throwable $e) {
+            $lastError = $e->getMessage();
+            Log::warning('Eve debate primary exception', ['error' => $lastError]);
+        }
+
+        // Fast fallback on gemini-3.5-flash-lite if primary busy/429
+        if ($parsed === null) {
+            try {
+                $res = Http::withHeaders([
+                    'x-goog-api-key' => $apiKey,
+                    'Content-Type' => 'application/json',
+                    'Api-Revision' => '2026-05-20',
+                ])
+                    ->connectTimeout(5)
+                    ->timeout(22)
+                    ->post('https://generativelanguage.googleapis.com/v1beta/interactions', [
+                        'model' => 'gemini-3.5-flash-lite',
+                        'input' => $prompt,
+                    ]);
+                if ($res->successful()) {
+                    $body = $res->json() ?? [];
+                    $raw = (string) ($body['output_text'] ?? '');
+                    if (preg_match('/```(?:json)?\s*(\{.*\})\s*```/s', $raw, $m)) {
+                        $raw = $m[1];
+                    } elseif (preg_match('/(\{.*\})/s', $raw, $m)) {
+                        $raw = $m[1];
+                    }
+                    $decoded = json_decode(trim($raw), true);
+                    if (is_array($decoded) && ! empty($decoded['eveRebuttal'])) {
+                        $parsed = $decoded;
+                    }
+                } else {
+                    $lastError = (string) ($res->json('error.message') ?? $res->body());
+                }
+            } catch (Throwable $e) {
+                $lastError = $e->getMessage();
+                Log::warning('Eve debate fallback exception', ['error' => $lastError]);
+            }
+        }
+
+        if ($parsed === null) {
+            return response()->json([
+                'error' => SafeError::userMessage($lastError, 'Debate engine is briefly busy — try launching the round again.'),
+            ], 503);
+        }
+
+        $scores = is_array($parsed['scores'] ?? null) ? $parsed['scores'] : [];
+        $eveScores = is_array($scores['eve'] ?? null) ? $scores['eve'] : ['logic' => 9, 'depth' => 9, 'wit' => 9];
+        $chScores = is_array($scores['challenger'] ?? null) ? $scores['challenger'] : ['logic' => 7, 'depth' => 7, 'wit' => 6];
+
+        return response()->json([
+            'debateId' => 'deb_'.bin2hex(random_bytes(5)),
+            'topic' => $topic,
+            'roundNumber' => $roundNumber,
+            'opponentName' => $opponentName,
+            'opponentArgument' => (string) ($parsed['opponentArgument'] ?? ''),
+            'eveRebuttal' => (string) ($parsed['eveRebuttal'] ?? ''),
+            'scores' => [
+                'eve' => [
+                    'logic' => (int) ($eveScores['logic'] ?? 9),
+                    'depth' => (int) ($eveScores['depth'] ?? 9),
+                    'wit' => (int) ($eveScores['wit'] ?? 9),
+                ],
+                'challenger' => [
+                    'logic' => (int) ($chScores['logic'] ?? 7),
+                    'depth' => (int) ($chScores['depth'] ?? 7),
+                    'wit' => (int) ($chScores['wit'] ?? 6),
+                ],
+            ],
+            'verdict' => (string) ($parsed['verdict'] ?? 'Eve delivered sharper counter-logic and grounded substance.'),
+            'nextChallengePrompt' => (string) ($parsed['nextChallengePrompt'] ?? 'Push deeper into real-world proof and counter-examples.'),
+        ]);
+    }
 }

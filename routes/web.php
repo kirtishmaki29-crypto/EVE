@@ -39,6 +39,7 @@ Route::prefix('api')->group(function () {
     Route::post('/tools/news', [ToolsController::class, 'trendingNews']);
     Route::post('/tools/youtube', [ToolsController::class, 'youtubeSearch']);
     Route::post('/tools/research', [ToolsController::class, 'research']);
+    Route::post('/tools/debate', [ToolsController::class, 'debateRound']);
     Route::post('/tools/tts', [ToolsController::class, 'textToSpeech']);
     Route::post('/tools/visual', [VisualStudioController::class, 'generateVisual']);
     Route::post('/tools/explainer', [VisualStudioController::class, 'generateExplainer']);
